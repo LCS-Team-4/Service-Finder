@@ -14,6 +14,8 @@ const router = Router();
 router.get('/', getServices);
 router.get('/by-status', authenticateToken, requireAdmin, getServicesByStatus);
 router.get('/mine', authenticateToken, getMySuggestions);
+// MySuggestions.tsx calls this URL, so it must exist alongside /mine.
+router.get('/my-suggestions', authenticateToken, getMySuggestions);
 router.post('/suggest', authenticateToken, suggestService);
 router.patch('/:id', authenticateToken, requireAdmin, updateService);
 

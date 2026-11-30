@@ -32,6 +32,10 @@ const STATUS_FILTERS: { value: ServiceStatus; label: string }[] = [
   { value: 'archived', label: 'Archived' },
 ];
 
+// How many rows the Services tab loads at once. The map only ever draws what's
+// in this list, so this is also the ceiling on what the admin map has to handle.
+const LIST_LIMIT = 300;
+
 type EditForm = {
   name: string;
   type: string;
@@ -127,7 +131,12 @@ export default function AdminDashboard() {
   const [satellite, setSatellite] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const { incidents } = useTrafficIncidents(true);
+  // Layer switches. Traffic is OFF by default: while it is off the hook does not
+  // fetch anything and the map draws no incidents.
+  const [showServicesLayer, setShowServicesLayer] = useState(true);
+  const [showTrafficLayer, setShowTrafficLayer] = useState(false);
+
+  const { incidents } = useTrafficIncidents(showTrafficLayer);
 
   const places = useMemo<Place[]>(
     () =>
@@ -165,7 +174,7 @@ export default function AdminDashboard() {
       const data = await getServicesByStatus(statusFilter, {
         q: appliedSearch || undefined,
         missingLocation: onlyMissingLocation || undefined,
-        limit: 300,
+        limit: LIST_LIMIT,
       });
       setServices(data);
     } catch (err) {
@@ -416,6 +425,26 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: '#6b4423', marginBottom: 10 }}>
+            <strong style={{ letterSpacing: 1 }}>MAP LAYERS</strong>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <input
+                type="checkbox"
+                checked={showServicesLayer}
+                onChange={(e) => setShowServicesLayer(e.target.checked)}
+              />
+              Services
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <input
+                type="checkbox"
+                checked={showTrafficLayer}
+                onChange={(e) => setShowTrafficLayer(e.target.checked)}
+              />
+              Traffic
+            </label>
+          </div>
+
           <div className="admin-tabs">
             <button
               className={`admin-tab ${activeTab === 'actions' ? 'active' : ''}`}
@@ -523,6 +552,11 @@ export default function AdminDashboard() {
                 <p style={{ fontSize: 13, color: '#6b4423' }}>No {statusFilter} services match.</p>
               ) : (
                 <div className="admin-service-list">
+                  {services.length >= LIST_LIMIT && (
+                    <p style={{ fontSize: 12, fontStyle: 'italic', color: '#6b4423', margin: '0 0 8px' }}>
+                      Showing the newest {LIST_LIMIT}. Use the search box to narrow it down.
+                    </p>
+                  )}
                   {services.map((service) => {
                     const coords = getCoordinates(service.location);
                     const hasPin = coords !== null;
@@ -696,6 +730,9 @@ export default function AdminDashboard() {
           userLocation={null}
           incidents={incidents as TrafficIncident[]}
           routeTarget={null}
+          showServices={showServicesLayer}
+          showIncidents={showTrafficLayer}
+          statusMode="counts"
         />
       </section>
 
