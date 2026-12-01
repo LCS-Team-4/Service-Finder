@@ -1,3 +1,4 @@
+
 import type { Service } from '../types/service.types';
 import type { TrafficIncident } from '../types/traffic.types';
 
@@ -7,8 +8,23 @@ const API_BASE_URL = configuredApiUrl.endsWith('/api') ? configuredApiUrl : `${c
 // The backend uses `error`; `message` is accepted too so older responses still display properly.
 type ApiError = { error?: string; message?: string };
 
+/**
+ * Represents an API request failure and preserves the HTTP status code.
+ * This allows callers, such as useAuth, to handle specific responses like 401.
+ */
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
 async function request<T>(path: string, options: RequestInit): Promise<T> {
   let response: Response;
+
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
@@ -20,25 +36,40 @@ async function request<T>(path: string, options: RequestInit): Promise<T> {
       },
     });
   } catch {
-    throw new Error(`Unable to reach the backend API at ${API_BASE_URL}. Start the backend and check its Supabase configuration.`);
+    // Network failures do not have an HTTP response or status code.
+    throw new Error(
+      `Unable to reach the backend API at ${API_BASE_URL}. Start the backend and check its Supabase configuration.`
+    );
   }
 
   const contentType = response.headers.get('content-type') ?? '';
+
   if (!contentType.includes('application/json')) {
     const preview = await response.text();
     const responseStatus = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+
     if (!preview.trim()) {
-      throw new Error(
+      throw new ApiRequestError(
         `The backend returned an empty non-JSON response (${responseStatus}). Check the backend terminal for startup errors, confirm SUPABASE_URL and SUPABASE_SERVICE_KEY are set, and ensure only one backend is using port 5000.`,
+        response.status,
       );
     }
-    throw new Error(
+
+    throw new ApiRequestError(
       `The backend returned a non-JSON response (${responseStatus}, ${contentType || 'unknown content type'}): ${preview.slice(0, 150)}`,
+      response.status,
     );
   }
 
   const payload = await response.json() as T & ApiError;
-  if (!response.ok) throw new Error(payload.error || payload.message || 'Something went wrong.');
+
+  if (!response.ok) {
+    throw new ApiRequestError(
+      payload.error || payload.message || 'Something went wrong.',
+      response.status,
+    );
+  }
+
   return payload;
 }
 
@@ -93,6 +124,7 @@ export type MeResponse = {
 export function getMe() {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No access token'));
+
   return request<MeResponse>('/auth/me', {
     method: 'GET',
     headers: authHeaders(),
@@ -107,6 +139,7 @@ export function getServices(params?: { type?: string; q?: string; limit?: number
   if (params?.type) search.set('type', params.type);
   if (params?.q) search.set('q', params.q);
   if (params?.limit) search.set('limit', String(params.limit));
+
   const qs = search.toString();
   return request<Service[]>(`/services${qs ? `?${qs}` : ''}`, { method: 'GET' });
 }
@@ -134,6 +167,7 @@ export function suggestService(payload: {
 }) {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('You must be logged in to suggest a service.'));
+
   return request<{ data: Service }>('/services/suggest', {
     method: 'POST',
     headers: authHeaders(),
@@ -168,10 +202,12 @@ export function getServicesByStatus(
 ) {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   const search = new URLSearchParams({ status });
   if (options?.q) search.set('q', options.q);
   if (options?.missingLocation) search.set('missing_location', 'true');
   if (options?.limit) search.set('limit', String(options.limit));
+
   return request<AdminService[]>(`/services/by-status?${search.toString()}`, {
     method: 'GET',
     headers: authHeaders(),
@@ -185,6 +221,7 @@ export function updateServiceStatus(
 ) {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   return request<{ data: AdminService }>(`/services/${id}`, {
     method: 'PATCH',
     headers: authHeaders(),
@@ -211,6 +248,7 @@ export function updateServiceFields(
 ) {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   return request<{ data: AdminService }>(`/services/${id}`, {
     method: 'PATCH',
     headers: authHeaders(),
@@ -224,6 +262,7 @@ export function updateServiceFields(
 export function triggerServiceImport() {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   return request<{ imported: number; skipped: boolean }>('/admin/import/services', {
     method: 'POST',
     headers: authHeaders(),
@@ -233,6 +272,7 @@ export function triggerServiceImport() {
 export function triggerTrafficImport() {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   return request<{ imported: number; skipped: boolean }>('/admin/import/accidents', {
     method: 'POST',
     headers: authHeaders(),
@@ -251,6 +291,7 @@ export type UserSuggestion = {
 export function getMySuggestions() {
   const token = localStorage.getItem('servicefinder_access_token');
   if (!token) return Promise.reject(new Error('No token'));
+
   return request<UserSuggestion[]>('/services/mine', {
     method: 'GET',
     headers: authHeaders(),

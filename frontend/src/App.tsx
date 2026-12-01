@@ -1,5 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes , useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuthContext } from './context/AuthContext';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
@@ -7,29 +8,27 @@ import ResetPassword from './pages/ResetPassword';
 import Home from './pages/Home';
 import AdminSignIn from './pages/AdminSignIn';
 import AdminDashboard from './pages/AdminDashboard';
-import { getMe } from './services/api';
 
 function ProtectedMap() {
-  const accessToken = localStorage.getItem('servicefinder_access_token');
-  return accessToken ? <Home /> : <Navigate to="/login" replace />;
+  const { me, loading } = useAuthContext();
+
+  if (loading) {
+    return (
+      <main className="guide-shell">
+        <div style={{ padding: 40, textAlign: 'center' }}>
+          Verifying your account…
+        </div>
+      </main>
+    );
+  }
+
+  return me ? <Home /> : <Navigate to="/login" replace />;
 }
 
 function ProtectedAdmin() {
-  const navigate = useNavigate();
-  const [status, setStatus] = useState<'checking' | 'admin' | 'denied'>('checking');
+  const { me, loading } = useAuthContext();
 
-  useEffect(() => {
-    const token = localStorage.getItem('servicefinder_access_token');
-    if (!token) {
-      setStatus('denied');
-      return;
-    }
-    getMe()
-      .then((me) => setStatus(me.role === 'admin' ? 'admin' : 'denied'))
-      .catch(() => setStatus('denied'));
-  }, []);
-
-  if (status === 'checking') {
+  if (loading) {
     return (
       <main className="guide-shell">
         <div style={{ padding: 40, textAlign: 'center' }}>
@@ -39,7 +38,7 @@ function ProtectedAdmin() {
     );
   }
 
-  if (status === 'denied') {
+  if (!me || me.role !== 'admin') {
     return <Navigate to="/admin" replace />;
   }
 
@@ -49,20 +48,22 @@ function ProtectedAdmin() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/dashboard" element={<ProtectedMap />} />
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/dashboard" element={<ProtectedMap />} />
 
-        {/* Admin — not linked from any public page */}
-        <Route path="/admin" element={<AdminSignIn />} />
-        <Route path="/admin/dashboard" element={<ProtectedAdmin />} />
+          {/* Admin — not linked from any public page */}
+          <Route path="/admin" element={<AdminSignIn />} />
+          <Route path="/admin/dashboard" element={<ProtectedAdmin />} />
 
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

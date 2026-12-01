@@ -1,16 +1,11 @@
-import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { MapPinned, Shield } from 'lucide-react';
-import { getMe, type MeResponse } from '../../services/api';
+import { useAuthContext } from '../../context/AuthContext';
 
 export default function RoleSwitcher() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [me, setMe] = useState<MeResponse | null>(null);
-
-  useEffect(() => {
-    getMe().then(setMe).catch(() => setMe(null));
-  }, []);
+  const { me } = useAuthContext();
 
   if (!me || me.role !== 'admin') return null;
 
@@ -19,11 +14,11 @@ export default function RoleSwitcher() {
   return (
     <div className="role-switcher">
       <button
-  className={!isOnAdmin ? 'active' : ''}
-  onClick={() => navigate('/dashboard')}
->
-  <MapPinned size={14} /> View Map
-</button>
+        className={!isOnAdmin ? 'active' : ''}
+        onClick={() => navigate('/dashboard')}
+      >
+        <MapPinned size={14} /> View Map
+      </button>
     </div>
   );
 }
