@@ -1,10 +1,14 @@
+
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/Auth/AuthLayout';
-import { loginRequest, getMe } from '../services/api';
+import { loginRequest } from '../services/api';
+import { useAuthContext } from '../context/AuthContext';
 
 function AdminSignIn() {
   const navigate = useNavigate();
+  const { refresh, logout } = useAuthContext();
+
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,6 +27,68 @@ function AdminSignIn() {
     if (errorMessage) setErrorMessage('');
   }
 
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const validationError = validateForm();
+
+    if (validationError) {
+      setErrorMessage(validationError);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setErrorMessage('');
+
+    try {
+      const response = await loginRequest(email.trim(), password);
+      const session = response.session;
+
+      if (!session?.access_token || !session.refresh_token) {
+        setErrorMessage(
+          response.needsEmailConfirmation
+            ? 'Please confirm your email address before logging in.'
+            : 'Login succeeded but no complete session was returned. Contact an administrator.'
+        );
+        return;
+      }
+
+      // Store authentication tokens before refreshing the shared auth context.
+      localStorage.setItem('servicefinder_access_token', session.access_token);
+      localStorage.setItem('servicefinder_refresh_token', session.refresh_token);
+
+      // Refresh the shared context and verify the user's role before navigating.
+      const authenticatedUser = await refresh();
+
+      if (!authenticatedUser) {
+        // Clean up — the user's profile could not be loaded.
+        logout();
+        setErrorMessage('Unable to verify your account. Please try again.');
+        return;
+      }
+
+      if (authenticatedUser.role !== 'admin') {
+        // Clean up — this was a regular user, not an admin.
+        logout();
+        setErrorMessage('This account does not have admin access.');
+        return;
+      }
+
+      navigate('/admin/dashboard');
+    } catch (error) {
+      // Clean up authentication state if the login process fails.
+      logout();
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to log in. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   return (
     <AuthLayout label="Admin sign in to Cape Guide">
       <div className="login-card" aria-labelledby="login-title">
@@ -32,49 +98,12 @@ function AdminSignIn() {
           <p>Sign in to access the admin<br />dashboard and manage the system.</p>
         </div>
 
-        <form onSubmit={async (event) => {
-          event.preventDefault();
-          const validationError = validateForm();
-          if (validationError) {
-            setErrorMessage(validationError);
-            return;
-          }
-          setIsSubmitting(true);
-          try {
-            const response = await loginRequest(email.trim(), password);
-            const token = response.session?.access_token;
-            if (!token) {
-              setErrorMessage('Login succeeded but no session was returned. Contact an administrator.');
-              return;
-            }
-
-            // Temporarily persist the token so getMe() can authenticate.
-            localStorage.setItem('servicefinder_access_token', token);
-            if (response.session?.refresh_token) {
-              localStorage.setItem('servicefinder_refresh_token', response.session.refresh_token);
-            }
-
-            // Verify the role *before* navigating.
-            const me = await getMe();
-            if (me.role !== 'admin') {
-              // Clean up — this was a regular user, not an admin.
-              localStorage.removeItem('servicefinder_access_token');
-              localStorage.removeItem('servicefinder_refresh_token');
-              setErrorMessage('This account does not have admin access.');
-              return;
-            }
-
-            setErrorMessage('');
-            navigate('/admin/dashboard');
-          } catch (error) {
-            localStorage.removeItem('servicefinder_access_token');
-            localStorage.removeItem('servicefinder_refresh_token');
-            setErrorMessage(error instanceof Error ? error.message : 'Unable to log in. Please try again.');
-          } finally {
-            setIsSubmitting(false);
-          }
-        }} noValidate>
-          {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
+        <form onSubmit={handleSubmit} noValidate>
+          {errorMessage && (
+            <p className="form-error" role="alert">
+              {errorMessage}
+            </p>
+          )}
 
           <label className="field-label" htmlFor="email">Email address</label>
           <div className="input-wrap">
@@ -87,6 +116,7 @@ function AdminSignIn() {
               onChange={(event) => handleFieldChange(setEmail, event.target.value)}
               placeholder="Admin email address"
               autoComplete="email"
+              aria-invalid={Boolean(errorMessage)}
               required
             />
           </div>
@@ -102,6 +132,7 @@ function AdminSignIn() {
               onChange={(event) => handleFieldChange(setPassword, event.target.value)}
               placeholder="Enter password"
               autoComplete="current-password"
+              aria-invalid={Boolean(errorMessage)}
               required
             />
             <button

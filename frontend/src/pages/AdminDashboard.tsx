@@ -8,7 +8,6 @@ import {
   List, LayoutGrid,
 } from 'lucide-react';
 import {
-  getMe,
   triggerServiceImport,
   triggerTrafficImport,
   getServicesByStatus,
@@ -20,6 +19,7 @@ import {
 } from '../services/api';
 import LeafletMap from '../components/Map/LeafletMap';
 import { useTrafficIncidents } from '../hooks/useTrafficIncidents';
+import { useAuthContext } from '../context/AuthContext';
 import RoleSwitcher from '../components/common/RoleSwitcher';
 import { getCoordinates, googleMapsAddressUrl, googleMapsPinUrl } from '../utils/geo';
 import type { Place, Service } from '../types/service.types';
@@ -91,8 +91,9 @@ const linkButtonStyle: React.CSSProperties = {
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+const { me: authUser, loading: authLoading, logout } = useAuthContext();
+const email = authUser?.email ?? '';
+const loading = authLoading;
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const [activeTab, setActiveTab] = useState<'actions' | 'services'>('actions');
@@ -151,13 +152,6 @@ export default function AdminDashboard() {
     () => places.find((p) => p.id === selectedId) ?? null,
     [places, selectedId],
   );
-
-  useEffect(() => {
-    getMe()
-      .then((me) => setEmail(me.email ?? ''))
-      .catch(() => navigate('/admin', { replace: true }))
-      .finally(() => setLoading(false));
-  }, [navigate]);
 
   const fetchServices = useCallback(async () => {
     setLoadingList(true);
@@ -675,13 +669,11 @@ export default function AdminDashboard() {
           <button
             className="admin-btn danger"
             onClick={() => {
-              localStorage.removeItem('servicefinder_access_token');
-              localStorage.removeItem('servicefinder_refresh_token');
+              logout();
               navigate('/admin', { replace: true });
             }}
           >
-            <LogOut size={18} />
-            Sign Out
+            <LogOut size={18} /> Sign Out
           </button>
         </div>
       </aside>
